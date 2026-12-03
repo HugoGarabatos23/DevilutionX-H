@@ -16,6 +16,8 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <optional>
+
 
 #include "diablo.h"
 #include "engine/random.hpp"
@@ -79,6 +81,7 @@ static bool waitingForTownTransition = false;
 static bool newGameEventPending = false;
 static int observedLevel = -1;
 static int idleTicks = 0;
+static std::optional<uint32_t> pendingSeed = std::nullopt;
 
 void AIAgent::ReadActionFromJSON()
 {
@@ -100,6 +103,16 @@ void AIAgent::ReadActionFromJSON()
 		const size_t actionValuePos = content.find_first_not_of(" \t\r\n", actPos + 9);
 		constexpr char ResetAction[] = "\"reiniciar_partida\"";
 		if (actionValuePos != std::string::npos && content.compare(actionValuePos, sizeof(ResetAction) - 1, ResetAction) == 0) {
+			pendingSeed = std::nullopt;
+			size_t seedPos = content.find("\"seed\":");
+			if (seedPos != std::string::npos) {
+				try {
+					pendingSeed = static_cast<uint32_t>(std::stoul(content.substr(seedPos + 7)));
+				} catch (...) {
+					pendingSeed = std::nullopt;
+				}
+			}
+
 			waitingForLevelReset = true;
 			newGameEventPending = true;
 
@@ -141,6 +154,11 @@ void AIAgent::PrepareNewGame()
 		LevelSeeds[i] = std::nullopt;
 	}
 	DungeonSeeds[0] = GenerateSeed();
+
+	if (pendingSeed.has_value()) {
+		DungeonSeeds[1] = static_cast<int32_t>(*pendingSeed);
+		pendingSeed = std::nullopt;
+	}
 
 	InitLevels();
 
