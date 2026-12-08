@@ -20,6 +20,7 @@
 
 
 #include "diablo.h"
+#include "automap.h"
 #include "engine/random.hpp"
 #include "items.h"
 #include "levels/gendung.h"
@@ -79,6 +80,7 @@ enum EnvironmentFlag : uint32_t {
 static bool waitingForLevelReset = false;
 static bool waitingForTownTransition = false;
 static bool newGameEventPending = false;
+static bool wantAutomap = false;
 static int observedLevel = -1;
 static int idleTicks = 0;
 static std::optional<uint32_t> pendingSeed = std::nullopt;
@@ -103,6 +105,13 @@ void AIAgent::ReadActionFromJSON()
 		const size_t actionValuePos = content.find_first_not_of(" \t\r\n", actPos + 9);
 		constexpr char ResetAction[] = "\"reiniciar_partida\"";
 		if (actionValuePos != std::string::npos && content.compare(actionValuePos, sizeof(ResetAction) - 1, ResetAction) == 0) {
+			wantAutomap = false;
+			const size_t automapPos = content.find("\"automap\":");
+			if (automapPos != std::string::npos) {
+				const size_t automapValuePos = content.find_first_not_of(" \t\r\n", automapPos + 10);
+				wantAutomap = automapValuePos != std::string::npos && content.compare(automapValuePos, 4, "true") == 0;
+			}
+
 			pendingSeed = std::nullopt;
 			size_t seedPos = content.find("\"seed\":");
 			if (seedPos != std::string::npos) {
@@ -116,7 +125,7 @@ void AIAgent::ReadActionFromJSON()
 			waitingForLevelReset = true;
 			newGameEventPending = true;
 
-			SDL_Event event;
+			SDL_Event event = {};
 			CustomEventToSdlEvent(event, WM_DIABNEWGAME);
 			SDLC_PushEvent(&event);
 			return;
@@ -170,6 +179,8 @@ void AIAgent::PrepareNewGame()
 			subLevelVisited = false;
 		}
 		MyPlayer->pTownWarps = 0;
+		MyPlayer->_pHitPoints = MyPlayer->_pMaxHP;
+		MyPlayer->_pHPBase = MyPlayer->_pMaxHPBase;
 	}
 
 	InitQuests();
@@ -191,6 +202,12 @@ void AIAgent::SyncTick()
 			StartNewLvl(*MyPlayer, WM_DIABNEXTLVL, 1);
 			return;
 		}
+		if (currlevel == 1) {
+			if (wantAutomap && !AutomapActive)
+				StartAutomap();
+			else if (!wantAutomap && AutomapActive)
+				AutomapActive = false;
+		}
 
 		// 3.Generar la "Vista de Dios" para el A* de Python
 		DumpStateToJSON(true, true);
@@ -206,6 +223,12 @@ void AIAgent::SyncTick()
 			return;
 
 		waitingForTownTransition = false;
+		if (currlevel == 1) {
+			if (wantAutomap && !AutomapActive)
+				StartAutomap();
+			else if (!wantAutomap && AutomapActive)
+				AutomapActive = false;
+		}
 		DumpStateToJSON(true, true);
 		DumpStateToJSON(true, false);
 		observedLevel = currlevel;
