@@ -25,6 +25,7 @@
 #include "pfile.h"
 #include "storm/storm_net.hpp"
 #include "utils/language.h"
+#include "utils/log.hpp"
 
 namespace devilution {
 
@@ -106,13 +107,32 @@ bool DummyGetHeroInfo(_uiheroinfo * /*pInfo*/)
 	return true;
 }
 
+bool aiAutoStartHeroFound;
+
+bool AiAutoStartGetHeroInfo(_uiheroinfo *heroInfo)
+{
+	aiAutoStartHeroFound = aiAutoStartHeroFound || heroInfo->saveNumber == 0;
+	return true;
+}
+
 } // namespace
 
 bool mainmenu_select_hero_dialog(GameData *gameData)
 {
 	OptionEntryInt<uint32_t> *pSaveNumberFromOptions = nullptr;
 	_selhero_selections dlgresult = SELHERO_NEW_DUNGEON;
-	if (demo::IsRunning()) {
+	if (gbAiAutoStart) {
+		aiAutoStartHeroFound = false;
+		pfile_ui_set_hero_infos(AiAutoStartGetHeroInfo);
+		if (!aiAutoStartHeroFound) {
+			LogError("AI autostart requires a valid hero save in slot 0 (single_0.sv)");
+			return false;
+		}
+		gSaveNumber = 0;
+		gameData->nDifficulty = DIFF_NORMAL;
+		dlgresult = SELHERO_CONTINUE;
+		gbLoadGame = true;
+	} else if (demo::IsRunning()) {
 		pfile_ui_set_hero_infos(DummyGetHeroInfo);
 		gbLoadGame = true;
 	} else if (!gbIsMultiplayer) {
@@ -165,7 +185,7 @@ void mainmenu_loop()
 
 	do {
 		_mainmenu_selections menu = MAINMENU_NONE;
-		if (demo::IsRunning())
+		if (demo::IsRunning() || gbAiAutoStart)
 			menu = MAINMENU_SINGLE_PLAYER;
 		else if (!UiMainMenuDialog(gszProductName, &menu, 30))
 			app_fatal(_("Unable to display mainmenu"));
@@ -174,7 +194,7 @@ void mainmenu_loop()
 		case MAINMENU_NONE:
 			break;
 		case MAINMENU_SINGLE_PLAYER:
-			if (!InitSinglePlayerMenu())
+			if (!InitSinglePlayerMenu() || gbAiAutoStart)
 				done = true;
 			break;
 		case MAINMENU_MULTIPLAYER:
