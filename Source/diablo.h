@@ -78,6 +78,7 @@ extern DVL_API_FOR_TEST Point MousePosition;
 extern bool gbRunGameResult;
 extern bool ReturnToMainMenu;
 extern bool gbProcessPlayers;
+extern bool gbAiAutoStart;
 extern DVL_API_FOR_TEST bool gbLoadGame;
 extern bool cineflag;
 /* These are defined in fonts.h */

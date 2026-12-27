@@ -140,6 +140,7 @@ bool gbRunGameResult;
 bool ReturnToMainMenu;
 /** Enable updating of player character, set to false once Diablo dies */
 bool gbProcessPlayers;
+bool gbAiAutoStart = false;
 bool gbLoadGame;
 bool cineflag;
 int PauseMode;
@@ -1022,6 +1023,7 @@ extern "C" void SdlLogToFile(void *userdata, int /*category*/, SDL_LogPriority p
 	PrintHelpOption("--save-dir", _(/* TRANSLATORS: Commandline Option */ "Specify the folder of save files"));
 	PrintHelpOption("--config-dir", _(/* TRANSLATORS: Commandline Option */ "Specify the location of diablo.ini"));
 	PrintHelpOption("--lang", _(/* TRANSLATORS: Commandline Option */ "Specify the language code (e.g. en or pt_BR)"));
+	PrintHelpOption("--ai-autostart", _(/* TRANSLATORS: Commandline Option */ "Start a single-player game automatically"));
 	PrintHelpOption("-n", _(/* TRANSLATORS: Commandline Option */ "Skip startup videos"));
 	PrintHelpOption("-f", _(/* TRANSLATORS: Commandline Option */ "Display frames per second"));
 	PrintHelpOption("--verbose", _(/* TRANSLATORS: Commandline Option */ "Enable verbose logging"));
@@ -1112,6 +1114,9 @@ void DiabloParseFlags(int argc, char **argv)
 				diablo_quit(64);
 			}
 			forceLocale = argv[++i];
+		} else if (arg == "--ai-autostart") {
+			gbAiAutoStart = true;
+			gbShowIntro = false;
 #ifndef DISABLE_DEMOMODE
 		} else if (arg == "--demo") {
 			if (i + 1 == argc) {
@@ -2952,6 +2957,9 @@ bool diablo_is_focused()
 
 void diablo_focus_pause()
 {
+	if (gbAiAutoStart)
+		return;
+
 	if (!movie_playing && (gbIsMultiplayer || MinimizePaused)) {
 		return;
 	}
