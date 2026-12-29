@@ -84,6 +84,7 @@ static bool wantAutomap = false;
 static int observedLevel = -1;
 static int idleTicks = 0;
 static std::optional<uint32_t> pendingSeed = std::nullopt;
+static int pendingStartLevel = 1;
 
 void AIAgent::ReadActionFromJSON()
 {
@@ -119,6 +120,17 @@ void AIAgent::ReadActionFromJSON()
 					pendingSeed = static_cast<uint32_t>(std::stoul(content.substr(seedPos + 7)));
 				} catch (...) {
 					pendingSeed = std::nullopt;
+				}
+			}
+
+			pendingStartLevel = 1;
+			size_t levelPos = content.find("\"level\":");
+			if (levelPos != std::string::npos) {
+				try {
+					const int level = std::stoi(content.substr(levelPos + 8));
+					if (level >= 1 && level < NUMLEVELS)
+						pendingStartLevel = level;
+				} catch (...) {
 				}
 			}
 
@@ -165,7 +177,7 @@ void AIAgent::PrepareNewGame()
 	DungeonSeeds[0] = GenerateSeed();
 
 	if (pendingSeed.has_value()) {
-		DungeonSeeds[1] = static_cast<int32_t>(*pendingSeed);
+		DungeonSeeds[pendingStartLevel] = static_cast<int32_t>(*pendingSeed);
 		pendingSeed = std::nullopt;
 	}
 
@@ -197,12 +209,12 @@ void AIAgent::SyncTick()
 
 	if (waitingForLevelReset) {
 		waitingForLevelReset = false;
-		if (currlevel == 0) {
+		if (currlevel != pendingStartLevel) {
 			waitingForTownTransition = true;
-			StartNewLvl(*MyPlayer, WM_DIABNEXTLVL, 1);
+			StartNewLvl(*MyPlayer, WM_DIABNEXTLVL, pendingStartLevel);
 			return;
 		}
-		if (currlevel == 1) {
+		if (currlevel == pendingStartLevel) {
 			if (wantAutomap && !AutomapActive)
 				StartAutomap();
 			else if (!wantAutomap && AutomapActive)
@@ -219,11 +231,11 @@ void AIAgent::SyncTick()
 	}
 
 	if (waitingForTownTransition) {
-		if (currlevel == 0)
+		if (currlevel != pendingStartLevel)
 			return;
 
 		waitingForTownTransition = false;
-		if (currlevel == 1) {
+		if (currlevel == pendingStartLevel) {
 			if (wantAutomap && !AutomapActive)
 				StartAutomap();
 			else if (!wantAutomap && AutomapActive)
