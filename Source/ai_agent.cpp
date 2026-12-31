@@ -8,20 +8,26 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#else
-#include <cstdio>
 #endif
 
+#include <array>
+#include <cstdio>
 #include <cmath>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
-#include <optional>
-
+#include <vector>
 
 #include "diablo.h"
 #include "automap.h"
+#include "engine/backbuffer_state.hpp"
+#include "engine/dx.h"
+#include "engine/palette.h"
 #include "engine/random.hpp"
+#include "engine/render/scrollrt.h"
+#include "engine/surface.hpp"
+#include "headless_mode.hpp"
 #include "items.h"
 #include "levels/gendung.h"
 #include "levels/dun_tile_data.hpp"
@@ -33,6 +39,8 @@
 #include "quests.h"
 #include "items.h"
 #include "tables/itemdat.h"
+#include "utils/display.h"
+#include "utils/log.hpp"
 #include "utils/paths.h"
 #include "interfac.h"
 #include "msg.h"
@@ -42,6 +50,124 @@
 
 
 namespace devilution {
+
+namespace {
+
+bool AtomicReplaceFile(const std::string &tmpPath, const std::string &dstPath)
+{
+#ifdef _WIN32
+	if (MoveFileExA(tmpPath.c_str(), dstPath.c_str(), MOVEFILE_REPLACE_EXISTING) == 0) {
+#else
+	if (std::rename(tmpPath.c_str(), dstPath.c_str()) != 0) {
+#endif
+		LogError("Failed to atomically replace {} with {}", tmpPath, dstPath);
+		return false;
+	}
+	return true;
+}
+
+bool WriteRawImageAtomic(const std::string &dstPath, uint32_t width, uint32_t height, const std::vector<uint8_t> &payload)
+{
+	const std::string tmpPath = dstPath + ".tmp";
+	std::ofstream out(tmpPath, std::ios::binary);
+	if (!out.is_open()) {
+		LogError("Failed to open {} for writing", tmpPath);
+		return false;
+	}
+
+	const std::array<uint8_t, 8> header = {
+		static_cast<uint8_t>(width),
+		static_cast<uint8_t>(width >> 8),
+		static_cast<uint8_t>(width >> 16),
+		static_cast<uint8_t>(width >> 24),
+		static_cast<uint8_t>(height),
+		static_cast<uint8_t>(height >> 8),
+		static_cast<uint8_t>(height >> 16),
+		static_cast<uint8_t>(height >> 24),
+	};
+	out.write(reinterpret_cast<const char *>(header.data()), static_cast<std::streamsize>(header.size()));
+	out.write(reinterpret_cast<const char *>(payload.data()), static_cast<std::streamsize>(payload.size()));
+	out.close();
+	if (!out) {
+		LogError("Failed to write {}", tmpPath);
+		return false;
+	}
+
+	return AtomicReplaceFile(tmpPath, dstPath);
+}
+
+void DumpFramebuffersIfEnabled()
+{
+	if (gAiFrameDumpMode == AiFrameDumpMode::Off || !gbRunGame || HeadlessMode || PalSurface == nullptr)
+		return;
+
+	std::array<SDL_Color, 256> pal {};
+	ApplyGlobalBrightness(pal.data(), logical_palette.data());
+
+	if (gAiFrameDumpMode == AiFrameDumpMode::Separate) {
+		const bool prevAutomap = AutomapActive;
+		AutomapActive = false;
+		RedrawEverything();
+		DrawAndBlit();
+		AutomapActive = prevAutomap;
+	} else {
+		RedrawEverything();
+		DrawAndBlit();
+	}
+
+	const Surface out = GlobalBackBuffer();
+	const int w = out.w();
+	const int h = out.h();
+	if (w <= 0 || h <= 0)
+		return;
+
+	static std::vector<uint8_t> bgrBuf;
+	bgrBuf.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 3);
+	for (int y = 0; y < h; y++) {
+		const uint8_t *row = out.at(0, y);
+		for (int x = 0; x < w; x++) {
+			const SDL_Color &color = pal[row[x]];
+			const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 3;
+			bgrBuf[index] = color.b;
+			bgrBuf[index + 1] = color.g;
+			bgrBuf[index + 2] = color.r;
+		}
+	}
+	WriteRawImageAtomic(paths::PrefPath() + "ai_frame.bin", static_cast<uint32_t>(w), static_cast<uint32_t>(h), bgrBuf);
+
+	if (gAiFrameDumpMode != AiFrameDumpMode::Separate)
+		return;
+
+	OwnedSurface automapSurf(w, h);
+	SDL_FillSurfaceRect(automapSurf.surface, nullptr, 0);
+	if (currlevel > 0) {
+		const Displacement prevOffset = AutomapOffset;
+		AutomapOffset = { 0, 0 };
+		DrawAutomap(automapSurf.subregionY(0, gnViewportHeight));
+		AutomapOffset = prevOffset;
+	}
+
+	static std::vector<uint8_t> grayBuf;
+	grayBuf.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+	for (int y = 0; y < h; y++) {
+		const uint8_t *row = automapSurf.at(0, y);
+		for (int x = 0; x < w; x++) {
+			const size_t index = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+			const uint8_t idx = row[x];
+			if (idx == 0) {
+				grayBuf[index] = 0;
+				continue;
+			}
+
+			const SDL_Color &color = logical_palette[idx];
+			const uint8_t lum = static_cast<uint8_t>((77u * color.r + 150u * color.g + 29u * color.b) >> 8);
+			grayBuf[index] = lum < 64 ? 64 : lum;
+		}
+	}
+	WriteRawImageAtomic(paths::PrefPath() + "ai_automap.bin", static_cast<uint32_t>(w), static_cast<uint32_t>(h), grayBuf);
+}
+
+} // namespace
 
 // El enum con los bitmasks
 enum EnvironmentFlag : uint32_t {
@@ -179,6 +305,9 @@ void AIAgent::PrepareNewGame()
 	if (pendingSeed.has_value()) {
 		DungeonSeeds[pendingStartLevel] = static_cast<int32_t>(*pendingSeed);
 		pendingSeed = std::nullopt;
+	}
+	if (pendingStartLevel != 15) {
+		DungeonSeeds[15] = DungeonSeeds[pendingStartLevel];
 	}
 
 	InitLevels();
@@ -498,11 +627,9 @@ void AIAgent::DumpStateToJSON(bool isIdle, bool isRawMap)
 
 	out << json.str();
 	out.close();
-#ifdef _WIN32
-	MoveFileExA(tmpPath.c_str(), dumpPath.c_str(), MOVEFILE_REPLACE_EXISTING);
-#else
-	std::rename(tmpPath.c_str(), dumpPath.c_str());
-#endif
+	if (!isRawMap)
+		DumpFramebuffersIfEnabled();
+	AtomicReplaceFile(tmpPath, dumpPath);
 }
 
 } // namespace devilution

@@ -141,6 +141,7 @@ bool ReturnToMainMenu;
 /** Enable updating of player character, set to false once Diablo dies */
 bool gbProcessPlayers;
 bool gbAiAutoStart = false;
+AiFrameDumpMode gAiFrameDumpMode = AiFrameDumpMode::Off;
 bool gbLoadGame;
 bool cineflag;
 int PauseMode;
@@ -1024,6 +1025,7 @@ extern "C" void SdlLogToFile(void *userdata, int /*category*/, SDL_LogPriority p
 	PrintHelpOption("--config-dir", _(/* TRANSLATORS: Commandline Option */ "Specify the location of diablo.ini"));
 	PrintHelpOption("--lang", _(/* TRANSLATORS: Commandline Option */ "Specify the language code (e.g. en or pt_BR)"));
 	PrintHelpOption("--ai-autostart", _(/* TRANSLATORS: Commandline Option */ "Start a single-player game automatically"));
+	PrintHelpOption("--ai-frame-dump <mode>", _(/* TRANSLATORS: Commandline Option */ "Dump framebuffer to save dir (off, overlay, separate)"));
 	PrintHelpOption("-n", _(/* TRANSLATORS: Commandline Option */ "Skip startup videos"));
 	PrintHelpOption("-f", _(/* TRANSLATORS: Commandline Option */ "Display frames per second"));
 	PrintHelpOption("--verbose", _(/* TRANSLATORS: Commandline Option */ "Enable verbose logging"));
@@ -1117,6 +1119,22 @@ void DiabloParseFlags(int argc, char **argv)
 		} else if (arg == "--ai-autostart") {
 			gbAiAutoStart = true;
 			gbShowIntro = false;
+		} else if (arg == "--ai-frame-dump") {
+			if (i + 1 == argc) {
+				PrintFlagRequiresArgument("--ai-frame-dump");
+				diablo_quit(64);
+			}
+			const std::string_view mode = argv[++i];
+			if (mode == "off")
+				gAiFrameDumpMode = AiFrameDumpMode::Off;
+			else if (mode == "overlay")
+				gAiFrameDumpMode = AiFrameDumpMode::Overlay;
+			else if (mode == "separate")
+				gAiFrameDumpMode = AiFrameDumpMode::Separate;
+			else {
+				PrintFlagMessage("--ai-frame-dump", " must be off, overlay, or separate");
+				diablo_quit(64);
+			}
 #ifndef DISABLE_DEMOMODE
 		} else if (arg == "--demo") {
 			if (i + 1 == argc) {

@@ -79,6 +79,12 @@ extern bool gbRunGameResult;
 extern bool ReturnToMainMenu;
 extern bool gbProcessPlayers;
 extern bool gbAiAutoStart;
+enum class AiFrameDumpMode : uint8_t {
+	Off,
+	Overlay,
+	Separate,
+};
+extern AiFrameDumpMode gAiFrameDumpMode;
 extern DVL_API_FOR_TEST bool gbLoadGame;
 extern bool cineflag;
 /* These are defined in fonts.h */
