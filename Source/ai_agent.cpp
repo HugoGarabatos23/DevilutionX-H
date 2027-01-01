@@ -56,14 +56,20 @@ namespace {
 bool AtomicReplaceFile(const std::string &tmpPath, const std::string &dstPath)
 {
 #ifdef _WIN32
-	if (MoveFileExA(tmpPath.c_str(), dstPath.c_str(), MOVEFILE_REPLACE_EXISTING) == 0) {
+	for (int attempt = 0; attempt < 5; attempt++) {
+		if (MoveFileExA(tmpPath.c_str(), dstPath.c_str(), MOVEFILE_REPLACE_EXISTING) != 0)
+			return true;
+		Sleep(2);
+	}
+	LogError("Failed to atomically replace {} with {}", tmpPath, dstPath);
+	return false;
 #else
 	if (std::rename(tmpPath.c_str(), dstPath.c_str()) != 0) {
-#endif
 		LogError("Failed to atomically replace {} with {}", tmpPath, dstPath);
 		return false;
 	}
 	return true;
+#endif
 }
 
 bool WriteRawImageAtomic(const std::string &dstPath, uint32_t width, uint32_t height, const std::vector<uint8_t> &payload)
@@ -356,6 +362,7 @@ void AIAgent::SyncTick()
 		// Generar la "Vista del Agente" con niebla para empezar a jugar
 		DumpStateToJSON(true, false);
 		observedLevel = currlevel;
+		idleTicks = 2;
 		return;
 	}
 
@@ -373,6 +380,7 @@ void AIAgent::SyncTick()
 		DumpStateToJSON(true, true);
 		DumpStateToJSON(true, false);
 		observedLevel = currlevel;
+		idleTicks = 2;
 		return;
 	}
 
@@ -383,6 +391,7 @@ void AIAgent::SyncTick()
 		DumpStateToJSON(true, true);
 		DumpStateToJSON(true, false);
 		observedLevel = currlevel;
+		idleTicks = 2;
 		return;
 	}
 
@@ -398,7 +407,7 @@ void AIAgent::SyncTick()
 
 	if (isIdle) {
 		idleTicks++;
-		if (idleTicks == 1 || (idleTicks > 0 && idleTicks % 15 == 0)) {
+		if (idleTicks == 1 || (idleTicks > 0 && idleTicks % 50 == 0)) {
 			DumpStateToJSON(isIdle);
 		}
 	} else {
